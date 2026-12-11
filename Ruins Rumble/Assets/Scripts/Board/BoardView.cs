@@ -57,6 +57,8 @@ namespace RuinsRumble
                 {
                     var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     go.name = $"Tile {x},{y}";
+                    int tilesLayer = LayerMask.NameToLayer("Tiles");
+                    if (tilesLayer >= 0) go.layer = tilesLayer;
                     go.transform.SetParent(parent, false);
                     go.transform.position = GridToWorld(new Vector2Int(x, y)) + origin.up * 0.005f;
                     go.transform.rotation = origin.rotation;
