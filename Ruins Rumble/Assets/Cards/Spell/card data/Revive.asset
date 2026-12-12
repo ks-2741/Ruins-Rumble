@@ -15,4 +15,9 @@ MonoBehaviour:
   displayName: Revive
   team: 0
   description: 'Revive a dead character with 50hp '
-  cardArt: {fileID: 0}
+  cardArt: {fileID: 21300000, guid: 4f35fa670ab51e3468832f4926890d51, type: 3}
+  effect: 3
+  target: 1
+  amount: 50
+  turns: 1
+  radius: 0

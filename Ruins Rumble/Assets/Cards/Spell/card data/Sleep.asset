@@ -15,4 +15,9 @@ MonoBehaviour:
   displayName: Sleep
   team: 0
   description: 'Put one character to sleep preventing them from moving for one round '
-  cardArt: {fileID: 0}
+  cardArt: {fileID: 21300000, guid: 44f2d5ec860f5924799f3f227de93df8, type: 3}
+  effect: 2
+  target: 0
+  amount: 0
+  turns: 1
+  radius: 0

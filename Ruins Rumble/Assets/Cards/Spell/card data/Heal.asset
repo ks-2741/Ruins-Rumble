@@ -15,4 +15,9 @@ MonoBehaviour:
   displayName: Heal
   team: 0
   description: Heal 50 Health
-  cardArt: {fileID: 0}
+  cardArt: {fileID: 21300000, guid: 7e2fa36e9b29d944e89854460334023c, type: 3}
+  effect: 3
+  target: 1
+  amount: 50
+  turns: 1
+  radius: 0

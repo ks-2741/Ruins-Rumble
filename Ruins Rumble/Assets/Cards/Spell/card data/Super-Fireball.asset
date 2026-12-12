@@ -15,4 +15,9 @@ MonoBehaviour:
   displayName: Super-Fireball
   team: 0
   description: Deals 75 damage
-  cardArt: {fileID: 0}
+  cardArt: {fileID: 21300000, guid: 3b2fe67c2500be246b53420cce373705, type: 3}
+  effect: 0
+  target: 0
+  amount: 75
+  turns: 1
+  radius: 0

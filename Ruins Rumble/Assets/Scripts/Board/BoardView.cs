@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace RuinsRumble
 {
     /// <summary>
     /// Builds a grid of clickable tile colliders over your board model, owns the Board state,
-    /// converts grid coords to world positions, and raises TileClicked when a tile is clicked.
+    /// converts grid coords to world positions, and raises TileHovered / TileClicked.
     /// Put this on an empty GameObject called "BoardView" and set the Origin transform.
     /// </summary>
     public class BoardView : MonoBehaviour
@@ -19,7 +20,7 @@ namespace RuinsRumble
         [Header("Placement")]
         [Tooltip("Empty transform at the BOTTOM-LEFT corner of the playable grid, on the board surface. " +
                  "Its right (red X) axis runs along x, its forward (blue Z) axis runs along y. " +
-                 "The Hero side is y = 0.")]
+                 "Rotate/move this to line the yellow gizmo grid up with the squares on your board model.")]
         public Transform origin;
 
         [Header("Highlight materials (use transparent materials)")]
@@ -32,9 +33,13 @@ namespace RuinsRumble
         public Camera cam;
 
         public Board Board { get; private set; }
+
+        /// <summary>The tile under the mouse changed (null = mouse is off the board or over the UI).</summary>
+        public event Action<Vector2Int?> TileHovered;
         public event Action<Vector2Int> TileClicked;
 
         TileView[,] tiles;
+        Vector2Int? lastHover;
 
         void Awake()
         {
@@ -51,13 +56,14 @@ namespace RuinsRumble
             var parent = new GameObject("Tiles").transform;
             parent.SetParent(transform, false);
 
+            int tilesLayer = LayerMask.NameToLayer("Tiles");
+
             for (int x = 0; x < width; x++)
             {
                 for (int y = 0; y < height; y++)
                 {
                     var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     go.name = $"Tile {x},{y}";
-                    int tilesLayer = LayerMask.NameToLayer("Tiles");
                     if (tilesLayer >= 0) go.layer = tilesLayer;
                     go.transform.SetParent(parent, false);
                     go.transform.position = GridToWorld(new Vector2Int(x, y)) + origin.up * 0.005f;
@@ -71,7 +77,7 @@ namespace RuinsRumble
             }
         }
 
-        /// <summary>World position at the centre of a tile.</summary>
+        /// <summary>World position at the centre of a tile, on the board surface.</summary>
         public Vector3 GridToWorld(Vector2Int p)
         {
             return origin.position
@@ -79,18 +85,41 @@ namespace RuinsRumble
                  + origin.forward * ((p.y + 0.5f) * tileSize);
         }
 
+        /// <summary>World position at the middle of a group of tiles (e.g. a 2-square wall).</summary>
+        public Vector3 GridToWorld(IReadOnlyList<Vector2Int> group)
+        {
+            Vector3 sum = Vector3.zero;
+            foreach (var p in group) sum += GridToWorld(p);
+            return group.Count > 0 ? sum / group.Count : origin.position;
+        }
+
         void Update()
         {
+            if (cam == null) return;
+
             // Uses the old Input Manager. If your project is set to the new Input System only,
             // change Active Input Handling to "Both" in Player settings, or swap this for Mouse.current.
-            if (!Input.GetMouseButtonDown(0) || cam == null) return;
+            bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
 
-            var ray = cam.ScreenPointToRay(Input.mousePosition);
-            if (Physics.Raycast(ray, out var hit, 200f, tileMask))
+            Vector2Int? hover = null;
+            if (!overUI)
             {
-                var tile = hit.collider.GetComponent<TileView>();
-                if (tile != null) TileClicked?.Invoke(tile.coord);
+                var ray = cam.ScreenPointToRay(Input.mousePosition);
+                if (Physics.Raycast(ray, out var hit, 200f, tileMask))
+                {
+                    var tile = hit.collider.GetComponent<TileView>();
+                    if (tile != null) hover = tile.coord;
+                }
             }
+
+            if (hover != lastHover)
+            {
+                lastHover = hover;
+                TileHovered?.Invoke(hover);
+            }
+
+            if (Input.GetMouseButtonDown(0) && hover.HasValue)
+                TileClicked?.Invoke(hover.Value);
         }
 
         // ---- Highlighting ----

@@ -15,4 +15,9 @@ MonoBehaviour:
   displayName: Shield
   team: 0
   description: Shields 50 damage
-  cardArt: {fileID: 0}
+  cardArt: {fileID: 21300000, guid: a89b03eeee5e17144a1b7396de401dd2, type: 3}
+  effect: 1
+  target: 1
+  amount: 50
+  turns: 1
+  radius: 0

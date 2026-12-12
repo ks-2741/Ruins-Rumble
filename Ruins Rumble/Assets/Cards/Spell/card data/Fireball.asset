@@ -15,4 +15,4 @@ MonoBehaviour:
   displayName: Fireball
   team: 0
   description: Deals 50 damage
-  cardArt: {fileID: 0}
+  cardArt: {fileID: 21300000, guid: 46be73f88c09c234da2df8057bd6587f, type: 3}

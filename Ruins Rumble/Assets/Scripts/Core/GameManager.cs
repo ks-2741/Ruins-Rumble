@@ -1,11 +1,13 @@
 using System.Collections.Generic;
+using Unity.VisualScripting;
 using UnityEngine;
 
 namespace RuinsRumble
 {
     /// <summary>
-    /// Debug harness for the rules. Click tiles to place walls/pillars and summons.
-    /// R = roll a d6 for the first summon in the active player's hand. E = end turn.
+    /// Connects the rules (Match) to the scene. Also the single place the UI talks to.
+    /// Keys still work for testing: Q = rotate the wall while placing, R = roll for the selected summon card,
+    /// C = cast the selected spell card, Esc = cancel casting, A = attack, E = end turn.
     /// </summary>
     public class GameManager : MonoBehaviour
     {
@@ -16,16 +18,49 @@ namespace RuinsRumble
         public SummonCardData[] summonCards;
         public SpellCardData[] spellCards;
 
-        [Header("Optional prefabs for testing")]
-        public GameObject obstaclePrefab;
+        [Header("Rules options")]
+        [Tooltip("Tick this if the Hero's summon rows are on the low-y side of the grid.")]
+        public bool heroAtLowY = false;
+        public bool allowDiagonal = true;
+
+        [Header("Wall and pillar prefabs (project prefabs, not scene objects)")]
+        public GameObject wallPrefab;     // covers 2 squares
+        public GameObject pillarPrefab;   // covers 1 square
+        public bool autoScaleObstacles = true;
+        [Range(0.5f, 1f)] public float obstacleFill = 0.92f;
+
+        [Header("Character pieces")]
+        public bool autoScalePieces = true;
+        [Tooltip("Longest side of a piece as a fraction of one square. 0.5 lets two pieces share a square.")]
+        [Range(0.2f, 1f)] public float pieceFill = 0.5f;
+        [Tooltip("Extra turn (degrees) if your models don't face +Z by default.")]
+        public float pieceYawOffset = 0f;
 
         public Match match;
 
+        /// <summary>The card the active player picked in their hand (for rolling / casting / preview).</summary>
+        public Card SelectedHandCard { get; private set; }
+
+        /// <summary>True while the player is choosing a target for a spell.</summary>
+        public bool IsTargeting => castingSpell != null;
+
+        /// <summary>Latest message for the HUD (dice results, errors, hits).</summary>
+        public string StatusMessage { get; private set; } = "";
+
+        /// <summary>Raised after anything changes so the UI can redraw.</summary>
+        public event System.Action StateChanged;
+
         readonly Dictionary<int, GameObject> pieces = new Dictionary<int, GameObject>();
+        Card selected;               // selected piece on the board
+        Card castingSpell;           // spell waiting for the player to click a target
+        bool wallRotated;            // wall extends along grid y instead of grid x
+        Vector2Int? hoverTile;
 
         void Start()
         {
             var rng = new System.Random();
+
+            boardView.Board.HeroAtLowY = heroAtLowY;
 
             var hero = new PlayerState(Team.Hero);
             var evil = new PlayerState(Team.EvilMage);
@@ -36,15 +71,25 @@ namespace RuinsRumble
             Team first = rng.Next(2) == 0 ? Team.Hero : Team.EvilMage;
 
             match = new Match(boardView.Board, hero, evil, first, rng);
-            boardView.TileClicked += OnTileClicked;
+            match.AllowDiagonal = allowDiagonal;
+            match.UnitMoved += OnUnitMoved;
+            match.UnitAttacked += OnUnitAttacked;
+            match.UnitDied += OnUnitDied;
+            match.SpellCast += OnSpellCast;
 
-            Debug.Log($"Match start. {first} goes first. Place walls/pillars: click a tile (2 each, alternating).");
+            boardView.TileClicked += OnTileClicked;
+            boardView.TileHovered += OnTileHovered;
+
+            Say($"{first} goes first. Each player places a wall (2 squares, Q rotates it) then a pillar (1 square).");
             LogState();
+            Refresh();
         }
 
         void OnDestroy()
         {
-            if (boardView != null) boardView.TileClicked -= OnTileClicked;
+            if (boardView == null) return;
+            boardView.TileClicked -= OnTileClicked;
+            boardView.TileHovered -= OnTileHovered;
         }
 
         List<Card> BuildDeck(Team team)
@@ -59,55 +104,217 @@ namespace RuinsRumble
         {
             if (match == null) return;
 
-            if (Input.GetKeyDown(KeyCode.R)) DebugRoll();
-            if (Input.GetKeyDown(KeyCode.E))
-            {
-                match.EndTurn();
-                LogState();
-            }
+            if (Input.GetKeyDown(KeyCode.Q)) ToggleWallRotation();
+            if (Input.GetKeyDown(KeyCode.R)) RollSelected();
+            if (Input.GetKeyDown(KeyCode.C)) CastSelected();
+            if (Input.GetKeyDown(KeyCode.Escape)) CancelTargeting();
+            if (Input.GetKeyDown(KeyCode.A)) AttackWithSelected();
+            if (Input.GetKeyDown(KeyCode.E)) EndTurnPressed();
         }
 
-        void DebugRoll()
+        void Say(string message)
         {
+            StatusMessage = message;
+            Debug.Log(message);
+        }
+
+        void Append(string message)
+        {
+            StatusMessage = string.IsNullOrEmpty(StatusMessage) ? message : StatusMessage + " " + message;
+            Debug.Log(message);
+        }
+
+        void Refresh()
+        {
+            var hand = match.ActivePlayer.Hand;
+
+            // Drop selections if those cards have left the active player's hand.
+            if (SelectedHandCard != null && !hand.Contains(SelectedHandCard)) SelectedHandCard = null;
+            if (castingSpell != null && !hand.Contains(castingSpell)) castingSpell = null;
+
+            StateChanged?.Invoke();
+        }
+
+        // ---------------- Wall / pillar placement ----------------
+
+        public void ToggleWallRotation()
+        {
+            if (match == null || match.Phase != MatchPhase.PlaceObstacles) return;
+            wallRotated = !wallRotated;
+            Say(wallRotated ? "Wall will run along the board's length (Q to turn it)." : "Wall will run across the board (Q to turn it).");
+            PreviewObstacle();
+            Refresh();
+        }
+
+        void OnTileHovered(Vector2Int? p)
+        {
+            hoverTile = p;
+            PreviewObstacle();
+        }
+
+        // Shows the squares the next piece would cover: green if it fits, red if it doesn't.
+        void PreviewObstacle()
+        {
+            if (match == null || match.Phase != MatchPhase.PlaceObstacles) return;
+
+            boardView.ClearHighlights();
+            var next = match.NextObstacle(match.Current);
+            if (!hoverTile.HasValue || !next.HasValue) return;
+
+            var tiles = Board.GetObstacleTiles(next.Value, hoverTile.Value, wallRotated);
+            bool fits = match.Board.CanPlaceObstacle(next.Value, hoverTile.Value, wallRotated);
+            boardView.Highlight(tiles, fits ? HighlightKind.Move : HighlightKind.Attack);
+        }
+
+        void SpawnObstacle(PlacedObstacle placed, bool rotated)
+        {
+            var prefab = placed.Type == ObstacleType.Wall ? wallPrefab : pillarPrefab;
+            if (prefab == null) return;
+
+            Vector3 center = boardView.GridToWorld(placed.Tiles);
+            var go = Instantiate(prefab, center, boardView.origin.rotation);
+
+            float length = autoScaleObstacles ? placed.Tiles.Count * boardView.tileSize * obstacleFill : 0f;
+            PieceFitter.FitToFootprint(go, boardView.origin, center, length, placed.Tiles.Count > 1, rotated);
+        }
+
+        // ---------------- Hand, summoning and spells (called by the UI) ----------------
+
+        public void SelectHandCard(Card card)
+        {
+            if (match == null) return;
+
+            // Picking a different card while choosing a spell target cancels the cast.
+            if (castingSpell != null && card != castingSpell)
+            {
+                castingSpell = null;
+                boardView.ClearHighlights();
+            }
+
+            SelectedHandCard = card;
+            Refresh();
+        }
+
+        /// <summary>The big button: roll for a summon card, cast a spell card, or cancel a cast in progress.</summary>
+        public void PrimaryHandAction()
+        {
+            if (match == null) return;
+            if (IsTargeting) { CancelTargeting(); return; }
+
+            var picked = SelectedHandCard;
+            if (picked != null && !picked.IsSummon) CastSelected();
+            else RollSelected();
+        }
+
+        public void RollSelected()
+        {
+            if (match == null) return;
             if (match.Phase != MatchPhase.InitialSummoning && match.Phase != MatchPhase.Playing) return;
-
-            var card = match.ActivePlayer.Hand.Find(c => c.IsSummon);
-            if (card == null) { Debug.Log("No summon card in hand."); return; }
-
-            int roll = Random.Range(1, 7);
-            var outcome = match.RollForSummon(card, roll);
-            Debug.Log($"{match.Current} rolled {roll} for {card.Name} (needs {card.Summon.diceMin}-{card.Summon.diceMax}): {outcome}");
-
-            if (outcome == RollOutcome.Success) ShowSpawnTiles();
-            LogState();
-        }
-
-        void OnTileClicked(Vector2Int p)
-        {
-            if (match.Phase == MatchPhase.PlaceObstacles)
-            {
-                if (match.TryPlaceObstacle(p))
-                {
-                    if (obstaclePrefab != null)
-                        Instantiate(obstaclePrefab, boardView.GridToWorld(p), Quaternion.identity);
-                    Debug.Log($"Obstacle placed at {p}. Phase: {match.Phase}, now {match.Current}'s turn.");
-                }
-                else Debug.Log($"Can't place an obstacle at {p} (needs a 1 tile gap from other walls/pillars).");
-                return;
-            }
 
             if (match.PendingSummon != null)
             {
-                var card = match.PendingSummon;
-                if (match.PlacePendingSummon(p))
-                {
-                    SpawnPiece(card, p);
-                    boardView.ClearHighlights();
-                    Debug.Log($"{card.Name} placed at {p}.");
-                    LogState();
-                }
-                else Debug.Log($"Can't place at {p}: it must be a free tile in your first two rows.");
+                Say($"Place {match.PendingSummon.Name} first: click a highlighted tile.");
+                Refresh();
+                return;
             }
+
+            var card = SelectedHandCard ?? match.ActivePlayer.Hand.Find(c => c.IsSummon);
+            if (card == null || !card.IsSummon)
+            {
+                Say("Select a summon card in your hand first.");
+                Refresh();
+                return;
+            }
+
+            int roll = Random.Range(1, 7);
+            var outcome = match.RollForSummon(card, roll);
+            string need = $"{card.Summon.diceMin}-{card.Summon.diceMax}";
+
+            if (outcome == RollOutcome.Rejected)
+                Say("You can't summon right now (no actions left?).");
+            else if (outcome == RollOutcome.Success)
+            {
+                Say($"Rolled {roll} for {card.Name} (needs {need}): SUCCESS. Click a highlighted tile to place it.");
+                ShowSpawnTiles();
+            }
+            else
+                Say($"Rolled {roll} for {card.Name} (needs {need}): FAILED. The card goes back to reserve.");
+
+            LogState();
+            Refresh();
+        }
+
+        public void CastSelected()
+        {
+            if (match == null) return;
+
+            var card = SelectedHandCard;
+            if (card == null || card.IsSummon)
+            {
+                Say("Select a spell card in your hand first.");
+                Refresh();
+                return;
+            }
+            if (match.Phase != MatchPhase.Playing)
+            {
+                Say("Spells can only be cast once the main game has started.");
+                Refresh();
+                return;
+            }
+            if (!match.Actions.CanUse(ActionType.Spell))
+            {
+                Say("No actions left this turn.");
+                Refresh();
+                return;
+            }
+
+            var targets = match.GetSpellTargets(card);
+            if (targets.Count == 0)
+            {
+                Say($"{card.Name} has no valid target right now.");
+                Refresh();
+                return;
+            }
+
+            castingSpell = card;
+            Select(null);
+
+            var tiles = new List<Vector2Int>();
+            foreach (var t in targets)
+                if (match.Board.TryGetUnitPos(t.Id, out var pos)) tiles.Add(pos);
+
+            boardView.Highlight(tiles, card.Spell.target == SpellTarget.EnemySummon ? HighlightKind.Attack : HighlightKind.Move);
+            Say($"Casting {card.Name}: click a highlighted summon. {card.Spell.Describe()} (Esc to cancel)");
+            Refresh();
+        }
+
+        public void CancelTargeting()
+        {
+            if (castingSpell == null) return;
+            castingSpell = null;
+            boardView.ClearHighlights();
+            Say("Cast cancelled.");
+            Refresh();
+        }
+
+        public void EndTurnPressed()
+        {
+            if (match == null || match.Phase != MatchPhase.Playing) return;
+
+            if (match.PendingSummon != null)
+            {
+                Say($"Place {match.PendingSummon.Name} first: click a highlighted tile.");
+                Refresh();
+                return;
+            }
+
+            castingSpell = null;
+            match.EndTurn();
+            Select(null);
+            SelectedHandCard = null;
+            Say($"{match.Current}'s turn. Hand refilled from reserve.");
+            LogState();
+            Refresh();
         }
 
         void ShowSpawnTiles()
@@ -123,10 +330,202 @@ namespace RuinsRumble
             boardView.Highlight(tiles, HighlightKind.Spawn);
         }
 
+        // ---------------- Clicks on the board ----------------
+
+        void OnTileClicked(Vector2Int p)
+        {
+            HandleTileClick(p);
+            Refresh();
+        }
+
+        void HandleTileClick(Vector2Int p)
+        {
+            if (match.Phase == MatchPhase.PlaceObstacles)
+            {
+                var placed = match.TryPlaceObstacle(p, wallRotated);
+                if (placed != null)
+                {
+                    SpawnObstacle(placed, wallRotated);
+                    Say(match.Phase == MatchPhase.PlaceObstacles
+                        ? $"{placed.Type} placed. {match.Current} places next."
+                        : $"{placed.Type} placed. Setup done: {match.Current} picks a card and rolls.");
+                }
+                else Say("That doesn't fit: keep it on the board and leave a 1 square gap from other walls/pillars.");
+
+                boardView.ClearHighlights();
+                PreviewObstacle();
+                return;
+            }
+
+            if (match.PendingSummon != null)
+            {
+                var card = match.PendingSummon;
+                if (match.PlacePendingSummon(p))
+                {
+                    SpawnPiece(card, p);
+                    boardView.ClearHighlights();
+                    Say($"{card.Name} placed.");
+                    LogState();
+                }
+                else Say("Can't place there: pick a highlighted tile in your first two rows.");
+                return;
+            }
+
+            if (match.Phase != MatchPhase.Playing) return;
+
+            // Choosing a spell target.
+            if (castingSpell != null)
+            {
+                var spell = castingSpell;
+                var valid = match.GetSpellTargets(spell);
+                var target = match.UnitsOn(p).Find(c => valid.Contains(c));
+                if (target == null)
+                {
+                    Say($"Pick one of the highlighted summons to cast {spell.Name} on (Esc to cancel).");
+                    return;
+                }
+
+                castingSpell = null;
+                boardView.ClearHighlights();
+                if (!match.TryCastSpell(spell, target)) Say("That spell can't be cast there.");
+                LogState();
+                return;
+            }
+
+            // A piece is selected and the click is one of its legal targets: move (or challenge).
+            if (selected != null && match.TryMove(selected, p))
+            {
+                Say($"{selected.Name} moved. Actions left: {match.Actions.Remaining}.");
+                Select(selected);
+                return;
+            }
+
+            // Otherwise try to select one of your own pieces on that tile.
+            Select(match.UnitsOn(p).Find(c => c.Team == match.Current));
+        }
+
+        void Select(Card card)
+        {
+            selected = card;
+            boardView.ClearHighlights();
+            if (card == null) return;
+
+            var moveTiles = new List<Vector2Int>();
+            var challengeTiles = new List<Vector2Int>();
+            foreach (var t in match.GetMoveTargets(card))
+            {
+                if (match.Board.UnitCount(t) > 0) challengeTiles.Add(t);
+                else moveTiles.Add(t);
+            }
+            boardView.Highlight(moveTiles, HighlightKind.Move);
+            boardView.Highlight(challengeTiles, HighlightKind.Attack);
+
+            bool canAttack = match.GetAttackTargets(card).Count > 0;
+            if (canAttack && match.Board.TryGetUnitPos(card.Id, out var pos))
+                boardView.Highlight(new[] { pos }, HighlightKind.Attack);
+
+            string note = card.IsAsleep ? $"It is asleep for {card.SleepTurnsLeft} more turn(s) and can't act. " : "";
+            Say($"Selected {card.Name} (HP {card.CurrentHp}). {note}" +
+                (canAttack ? "Press A to attack the enemy on this square. " : "") +
+                $"{moveTiles.Count} move tiles, {challengeTiles.Count} challenge tiles.");
+        }
+
+        public void AttackWithSelected()
+        {
+            if (match == null) return;
+            if (selected == null) { Say("Select one of your pieces on the board first."); Refresh(); return; }
+
+            var targets = match.GetAttackTargets(selected);
+            if (targets.Count == 0)
+            {
+                Say("No enemy on this square (or no attack action left).");
+                Refresh();
+                return;
+            }
+
+            match.TryAttack(selected, targets[0]);
+            Select(selected);
+            LogState();
+            Refresh();
+        }
+
+        // ---------------- Reacting to the rules ----------------
+
+        void OnUnitMoved(Card unit, Vector2Int from, Vector2Int to)
+        {
+            LayoutTile(from);
+            LayoutTile(to);
+        }
+
+        void OnUnitAttacked(Card attacker, Card target, int damage)
+        {
+            string shield = target.ShieldPoints > 0 ? $" (shield {target.ShieldPoints} left)" : "";
+            Say($"{attacker.Name} hit {target.Name} for {damage}. {target.Name} HP: {Mathf.Max(0, target.CurrentHp)}{shield}.");
+        }
+
+        void OnSpellCast(Card spell, Card target, List<Card> affected)
+        {
+            var d = spell.Spell;
+            string names = string.Join(", ", affected.ConvertAll(c => $"{c.Name} (HP {Mathf.Max(0, c.CurrentHp)})"));
+
+            switch (d.effect)
+            {
+                case SpellEffect.Damage:
+                    Say($"{spell.Name}: {d.amount} damage to {names}.");
+                    break;
+                case SpellEffect.Shield:
+                    Say($"{spell.Name}: {target.Name} gets a {d.amount} point shield.");
+                    break;
+                case SpellEffect.Sleep:
+                    Say($"{spell.Name}: {target.Name} is asleep for {d.turns} of its turn(s).");
+                    break;
+                case SpellEffect.Heal:
+                    Say($"{spell.Name}: {target.Name} healed {d.amount} (HP {target.CurrentHp}).");
+                    break;
+            }
+        }
+
+        void OnUnitDied(Card unit, Vector2Int pos)
+        {
+            if (pieces.TryGetValue(unit.Id, out var go))
+            {
+                Destroy(go);
+                pieces.Remove(unit.Id);
+            }
+            LayoutTile(pos);
+            Append($"{unit.Name} was defeated.");
+        }
+
         void SpawnPiece(Card card, Vector2Int p)
         {
             if (card.Summon.piecePrefab == null) return;
-            pieces[card.Id] = Instantiate(card.Summon.piecePrefab, boardView.GridToWorld(p), Quaternion.identity);
+
+            // The team on the low-y side faces +y, the other team faces -y.
+            bool facesPlusY = (card.Team == Team.Hero) == heroAtLowY;
+            var rotation = boardView.origin.rotation * Quaternion.Euler(0f, (facesPlusY ? 0f : 180f) + pieceYawOffset, 0f);
+
+            Vector3 centre = boardView.GridToWorld(p);
+            var go = Instantiate(card.Summon.piecePrefab, centre, rotation);
+
+            float longest = autoScalePieces ? boardView.tileSize * pieceFill : 0f;
+            PieceFitter.FitToFootprint(go, boardView.origin, centre, longest, false, false);
+
+            pieces[card.Id] = go;
+            LayoutTile(p);
+        }
+
+        // Centres a lone piece on its square, or sets two pieces sharing a square side by side.
+        void LayoutTile(Vector2Int p)
+        {
+            var here = match.UnitsOn(p);
+            for (int i = 0; i < here.Count; i++)
+            {
+                if (!pieces.TryGetValue(here[i].Id, out var go)) continue;
+
+                float side = here.Count == 1 ? 0f : (i == 0 ? -0.25f : 0.25f);
+                Vector3 target = boardView.GridToWorld(p) + boardView.origin.forward * (side * boardView.tileSize);
+                PieceFitter.SnapTo(go, target);
+            }
         }
 
         void LogState()

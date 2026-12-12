@@ -1,4 +1,3 @@
-using UnityEngine;
 namespace RuinsRumble
 {
     /// <summary>
@@ -20,6 +19,12 @@ namespace RuinsRumble
         // Live state (summons only)
         public int CurrentHp;
         public int SummonedOnTurn = -1;
+
+        // Spell effects currently on this summon
+        public int ShieldPoints;      // damage it will absorb before HP is touched
+        public int ShieldTurnsLeft;   // rounds left on the shield (0 = until used up)
+        public int SleepTurnsLeft;    // own turns it still can't act
+        public bool IsAsleep => SleepTurnsLeft > 0;
 
         public Card(SummonCardData summon)
         {

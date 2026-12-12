@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1fb8f25aafa85d74e9b531045a9c0202, type: 3}
+  m_Name: Sleep 1
+  m_EditorClassIdentifier: Assembly-CSharp::RuinsRumble.SpellCardData
+  displayName: Sleep
+  team: 1
+  description: 'Put one character to sleep preventing them from moving for one round '
+  cardArt: {fileID: 21300000, guid: 44f2d5ec860f5924799f3f227de93df8, type: 3}
+  effect: 2
+  target: 0
+  amount: 0
+  turns: 1
+  radius: 0
