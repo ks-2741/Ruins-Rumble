@@ -34,6 +34,9 @@ namespace RuinsRumble
 
         public Board Board { get; private set; }
 
+        /// <summary>True while a piece is in the air. Tile clicks are ignored during this time.</summary>
+        public bool IsPieceMoving { get; private set; }
+
         /// <summary>The tile under the mouse changed (null = mouse is off the board or over the UI).</summary>
         public event Action<Vector2Int?> TileHovered;
         public event Action<Vector2Int> TileClicked;
@@ -93,6 +96,28 @@ namespace RuinsRumble
             return group.Count > 0 ? sum / group.Count : origin.position;
         }
 
+        // ---- Piece movement ----
+
+        /// <summary>
+        /// Lifts a piece, carries it to a world position and sets it down.
+        /// </summary>
+        public bool MovePiece(Transform piece, Vector3 target, Action onArrived = null)
+        {
+            if (IsPieceMoving) return false;
+
+            var mover = piece.GetComponent<PieceMover>();
+            if (mover == null) mover = piece.gameObject.AddComponent<PieceMover>();
+            if (mover.IsMoving) return false;
+
+            ClearHighlights();
+            IsPieceMoving = true;
+            return mover.MoveTo(target, () =>
+            {
+                IsPieceMoving = false;
+                onArrived?.Invoke();
+            });
+        }
+
         void Update()
         {
             if (cam == null) return;
@@ -118,7 +143,7 @@ namespace RuinsRumble
                 TileHovered?.Invoke(hover);
             }
 
-            if (Input.GetMouseButtonDown(0) && hover.HasValue)
+            if (!IsPieceMoving && Input.GetMouseButtonDown(0) && hover.HasValue)
                 TileClicked?.Invoke(hover.Value);
         }
 

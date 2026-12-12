@@ -36,6 +36,10 @@ namespace RuinsRumble
         [Tooltip("Extra turn (degrees) if your models don't face +Z by default.")]
         public float pieceYawOffset = 0f;
 
+        [Header("Placement preview")]
+        [Tooltip("See-through material for the preview. Leave empty to use BoardView's Move material.")]
+        public Material ghostMaterial;
+
         public Match match;
 
         /// <summary>The card the active player picked in their hand (for rolling / casting / preview).</summary>
@@ -43,6 +47,9 @@ namespace RuinsRumble
 
         /// <summary>True while the player is choosing a target for a spell.</summary>
         public bool IsTargeting => castingSpell != null;
+
+        /// <summary>True while a piece is in the air. Actions are ignored until it lands.</summary>
+        public bool IsBusy => boardView.IsPieceMoving;
 
         /// <summary>Latest message for the HUD (dice results, errors, hits).</summary>
         public string StatusMessage { get; private set; } = "";
@@ -55,6 +62,7 @@ namespace RuinsRumble
         Card castingSpell;           // spell waiting for the player to click a target
         bool wallRotated;            // wall extends along grid y instead of grid x
         Vector2Int? hoverTile;
+        readonly GhostPreview preview = new GhostPreview();
 
         void Start()
         {
@@ -110,6 +118,8 @@ namespace RuinsRumble
             if (Input.GetKeyDown(KeyCode.Escape)) CancelTargeting();
             if (Input.GetKeyDown(KeyCode.A)) AttackWithSelected();
             if (Input.GetKeyDown(KeyCode.E)) EndTurnPressed();
+
+            UpdatePreview();
         }
 
         void Say(string message)
@@ -166,16 +176,59 @@ namespace RuinsRumble
             boardView.Highlight(tiles, fits ? HighlightKind.Move : HighlightKind.Attack);
         }
 
-        void SpawnObstacle(PlacedObstacle placed, bool rotated)
+        // Also used by the preview, so the ghost sits exactly where the real one will.
+        GameObject CreateObstacle(ObstacleType type, List<Vector2Int> tiles, bool rotated)
         {
-            var prefab = placed.Type == ObstacleType.Wall ? wallPrefab : pillarPrefab;
-            if (prefab == null) return;
+            var prefab = type == ObstacleType.Wall ? wallPrefab : pillarPrefab;
+            if (prefab == null) return null;
 
-            Vector3 center = boardView.GridToWorld(placed.Tiles);
+            Vector3 center = boardView.GridToWorld(tiles);
             var go = Instantiate(prefab, center, boardView.origin.rotation);
 
-            float length = autoScaleObstacles ? placed.Tiles.Count * boardView.tileSize * obstacleFill : 0f;
-            PieceFitter.FitToFootprint(go, boardView.origin, center, length, placed.Tiles.Count > 1, rotated);
+            float length = autoScaleObstacles ? tiles.Count * boardView.tileSize * obstacleFill : 0f;
+            PieceFitter.FitToFootprint(go, boardView.origin, center, length, tiles.Count > 1, rotated);
+            return go;
+        }
+
+        // ---------------- Placement preview ----------------
+
+        void UpdatePreview()
+        {
+            if (IsBusy || !hoverTile.HasValue) { preview.Hide(); return; }
+
+            var p = hoverTile.Value;
+            var good = ghostMaterial != null ? ghostMaterial : boardView.moveMaterial;
+            var bad = boardView.attackMaterial;
+
+            if (match.Phase == MatchPhase.PlaceObstacles)
+            {
+                var next = match.NextObstacle(match.Current);
+                if (!next.HasValue) { preview.Hide(); return; }
+
+                bool rotated = wallRotated;
+                bool fits = match.Board.CanPlaceObstacle(next.Value, p, rotated);
+                preview.Show((next.Value, p, rotated, fits),
+                    () => CreateObstacle(next.Value, Board.GetObstacleTiles(next.Value, p, rotated), rotated),
+                    fits ? good : bad);
+            }
+            else if (match.PendingSummon != null)
+            {
+                var card = match.PendingSummon;
+                bool fits = match.Board.CanSpawn(match.Current, p);
+                preview.Show(("summon", card.Id, p, fits), () => CreatePiece(card, p), fits ? good : bad);
+            }
+            else if (selected != null && pieces.TryGetValue(selected.Id, out var piece)
+                     && match.GetMoveTargets(selected).Contains(p))
+            {
+                preview.Show(("move", selected.Id, p), () =>
+                {
+                    var copy = Instantiate(piece);
+                    int others = match.UnitsOn(p).Count;
+                    PieceFitter.SnapTo(copy, SlotPosition(p, others, others + 1));
+                    return copy;
+                }, good);
+            }
+            else preview.Hide();
         }
 
         // ---------------- Hand, summoning and spells (called by the UI) ----------------
@@ -208,7 +261,7 @@ namespace RuinsRumble
 
         public void RollSelected()
         {
-            if (match == null) return;
+            if (match == null || IsBusy) return;
             if (match.Phase != MatchPhase.InitialSummoning && match.Phase != MatchPhase.Playing) return;
 
             if (match.PendingSummon != null)
@@ -246,7 +299,7 @@ namespace RuinsRumble
 
         public void CastSelected()
         {
-            if (match == null) return;
+            if (match == null || IsBusy) return;
 
             var card = SelectedHandCard;
             if (card == null || card.IsSummon)
@@ -299,7 +352,7 @@ namespace RuinsRumble
 
         public void EndTurnPressed()
         {
-            if (match == null || match.Phase != MatchPhase.Playing) return;
+            if (match == null || IsBusy || match.Phase != MatchPhase.Playing) return;
 
             if (match.PendingSummon != null)
             {
@@ -345,7 +398,7 @@ namespace RuinsRumble
                 var placed = match.TryPlaceObstacle(p, wallRotated);
                 if (placed != null)
                 {
-                    SpawnObstacle(placed, wallRotated);
+                    CreateObstacle(placed.Type, placed.Tiles, wallRotated);
                     Say(match.Phase == MatchPhase.PlaceObstacles
                         ? $"{placed.Type} placed. {match.Current} places next."
                         : $"{placed.Type} placed. Setup done: {match.Current} picks a card and rolls.");
@@ -393,12 +446,8 @@ namespace RuinsRumble
             }
 
             // A piece is selected and the click is one of its legal targets: move (or challenge).
-            if (selected != null && match.TryMove(selected, p))
-            {
-                Say($"{selected.Name} moved. Actions left: {match.Actions.Remaining}.");
-                Select(selected);
-                return;
-            }
+            // OnUnitMoved animates it and re-selects it once it has landed.
+            if (selected != null && match.TryMove(selected, p)) return;
 
             // Otherwise try to select one of your own pieces on that tile.
             Select(match.UnitsOn(p).Find(c => c.Team == match.Current));
@@ -432,7 +481,7 @@ namespace RuinsRumble
 
         public void AttackWithSelected()
         {
-            if (match == null) return;
+            if (match == null || IsBusy) return;
             if (selected == null) { Say("Select one of your pieces on the board first."); Refresh(); return; }
 
             var targets = match.GetAttackTargets(selected);
@@ -453,8 +502,24 @@ namespace RuinsRumble
 
         void OnUnitMoved(Card unit, Vector2Int from, Vector2Int to)
         {
-            LayoutTile(from);
-            LayoutTile(to);
+            if (!pieces.TryGetValue(unit.Id, out var go)) return;
+
+            // Make room on the destination square, but leave the mover where it is for now.
+            LayoutTile(to, unit.Id);
+
+            // Let PieceFitter work out where the piece should end up, then put it back and fly it there.
+            Vector3 start = go.transform.position;
+            var here = match.UnitsOn(to);
+            PieceFitter.SnapTo(go, SlotPosition(to, here.IndexOf(unit), here.Count));
+            Vector3 end = go.transform.position;
+            go.transform.position = start;
+
+            boardView.MovePiece(go.transform, end, () =>
+            {
+                LayoutTile(from);
+                Select(unit);
+                Refresh();
+            });
         }
 
         void OnUnitAttacked(Card attacker, Card target, int damage)
@@ -498,7 +563,16 @@ namespace RuinsRumble
 
         void SpawnPiece(Card card, Vector2Int p)
         {
-            if (card.Summon.piecePrefab == null) return;
+            var go = CreatePiece(card, p);
+            if (go == null) return;
+
+            pieces[card.Id] = go;
+            LayoutTile(p);
+        }
+
+        GameObject CreatePiece(Card card, Vector2Int p)
+        {
+            if (card.Summon.piecePrefab == null) return null;
 
             // The team on the low-y side faces +y, the other team faces -y.
             bool facesPlusY = (card.Team == Team.Hero) == heroAtLowY;
@@ -509,23 +583,24 @@ namespace RuinsRumble
 
             float longest = autoScalePieces ? boardView.tileSize * pieceFill : 0f;
             PieceFitter.FitToFootprint(go, boardView.origin, centre, longest, false, false);
-
-            pieces[card.Id] = go;
-            LayoutTile(p);
+            return go;
         }
 
         // Centres a lone piece on its square, or sets two pieces sharing a square side by side.
-        void LayoutTile(Vector2Int p)
+        void LayoutTile(Vector2Int p, int skipId = -1)
         {
             var here = match.UnitsOn(p);
             for (int i = 0; i < here.Count; i++)
             {
-                if (!pieces.TryGetValue(here[i].Id, out var go)) continue;
-
-                float side = here.Count == 1 ? 0f : (i == 0 ? -0.25f : 0.25f);
-                Vector3 target = boardView.GridToWorld(p) + boardView.origin.forward * (side * boardView.tileSize);
-                PieceFitter.SnapTo(go, target);
+                if (here[i].Id == skipId || !pieces.TryGetValue(here[i].Id, out var go)) continue;
+                PieceFitter.SnapTo(go, SlotPosition(p, i, here.Count));
             }
+        }
+
+        Vector3 SlotPosition(Vector2Int p, int index, int count)
+        {
+            float side = count == 1 ? 0f : (index == 0 ? -0.25f : 0.25f);
+            return boardView.GridToWorld(p) + boardView.origin.forward * (side * boardView.tileSize);
         }
 
         void LogState()

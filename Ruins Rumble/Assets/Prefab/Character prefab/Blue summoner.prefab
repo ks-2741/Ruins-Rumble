@@ -729,6 +729,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 8781618512442141176}
+  - component: {fileID: 3104584085690458338}
   m_Layer: 0
   m_Name: Blue summoner
   m_TagString: Untagged
@@ -767,6 +768,22 @@ Transform:
   - {fileID: 8264410904023082349}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3104584085690458338
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4663116611360610295}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4802a1a12259746aaa11d4294f0ff4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PieceMover
+  liftHeight: 2
+  liftTime: 0.25
+  travelSpeed: 8
+  lowerTime: 0.2
 --- !u!1 &4759128860897526263
 GameObject:
   m_ObjectHideFlags: 0
