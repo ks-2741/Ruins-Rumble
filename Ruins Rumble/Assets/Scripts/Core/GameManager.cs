@@ -40,6 +40,9 @@ namespace RuinsRumble
         [Tooltip("See-through material for the preview. Leave empty to use BoardView's Move material.")]
         public Material ghostMaterial;
 
+        [Header("Effects")]
+        public SpellVfx spellVfx;
+
         public Match match;
 
         /// <summary>The card the active player picked in their hand (for rolling / casting / preview).</summary>
@@ -63,6 +66,8 @@ namespace RuinsRumble
         bool wallRotated;            // wall extends along grid y instead of grid x
         Vector2Int? hoverTile;
         readonly GhostPreview preview = new GhostPreview();
+        readonly Dictionary<int, Bounds> castBounds = new Dictionary<int, Bounds>();
+        float deathDelay;            // keeps a killed piece on the board until the spell hits it
 
         void Start()
         {
@@ -440,7 +445,10 @@ namespace RuinsRumble
 
                 castingSpell = null;
                 boardView.ClearHighlights();
+                RememberPiecePositions();
+                deathDelay = spellVfx != null ? spellVfx.ImpactDelay(spell.Spell) : 0f;
                 if (!match.TryCastSpell(spell, target)) Say("That spell can't be cast there.");
+                deathDelay = 0f;
                 LogState();
                 return;
             }
@@ -500,6 +508,23 @@ namespace RuinsRumble
 
         // ---------------- Reacting to the rules ----------------
 
+        // Taken just before a cast, so effects still know where a piece was if the spell destroys it.
+        void RememberPiecePositions()
+        {
+            castBounds.Clear();
+            foreach (var pair in pieces)
+            {
+                var renderers = pair.Value.GetComponentsInChildren<Renderer>();
+                var bounds = new Bounds(pair.Value.transform.position, Vector3.zero);
+                if (renderers.Length > 0)
+                {
+                    bounds = renderers[0].bounds;
+                    foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+                }
+                castBounds[pair.Key] = bounds;
+            }
+        }
+
         void OnUnitMoved(Card unit, Vector2Int from, Vector2Int to)
         {
             if (!pieces.TryGetValue(unit.Id, out var go)) return;
@@ -531,6 +556,13 @@ namespace RuinsRumble
         void OnSpellCast(Card spell, Card target, List<Card> affected)
         {
             var d = spell.Spell;
+
+            if (spellVfx != null)
+            {
+                spellVfx.PlaySound(d);
+                foreach (var c in affected)
+                    if (castBounds.TryGetValue(c.Id, out var b)) spellVfx.Play(d, b, boardView.tileSize);
+            }
             string names = string.Join(", ", affected.ConvertAll(c => $"{c.Name} (HP {Mathf.Max(0, c.CurrentHp)})"));
 
             switch (d.effect)
@@ -554,7 +586,7 @@ namespace RuinsRumble
         {
             if (pieces.TryGetValue(unit.Id, out var go))
             {
-                Destroy(go);
+                Destroy(go, deathDelay);
                 pieces.Remove(unit.Id);
             }
             LayoutTile(pos);

@@ -16,6 +16,9 @@ MonoBehaviour:
   team: 0
   description: Deals 75 damage
   cardArt: {fileID: 21300000, guid: 3b2fe67c2500be246b53420cce373705, type: 3}
+  vfxPrefab: {fileID: 2550667717597647472, guid: 54ac94ae977c7524fb036fe85533813f, type: 3}
+  fallingPrefab: {fileID: 0}
+  castSound: {fileID: 0}
   effect: 0
   target: 0
   amount: 75

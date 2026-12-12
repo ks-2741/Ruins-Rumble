@@ -19,6 +19,13 @@ namespace RuinsRumble
         [TextArea] public string description;
         public Sprite cardArt;
 
+        [Header("Effects (optional)")]
+        [Tooltip("Leave empty to use the built-in effect for this spell type.")]
+        public GameObject vfxPrefab;
+        [Tooltip("Optional. Spawns above the target and falls onto it, e.g. a fireball.")]
+        public GameObject fallingPrefab;
+        public AudioClip castSound;
+
         [Header("Effect")]
         public SpellEffect effect = SpellEffect.Damage;
         public SpellTarget target = SpellTarget.EnemySummon;
