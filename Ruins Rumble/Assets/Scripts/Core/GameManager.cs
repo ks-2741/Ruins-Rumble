@@ -52,7 +52,9 @@ namespace RuinsRumble
         public bool IsTargeting => castingSpell != null;
 
         /// <summary>True while a piece is in the air. Actions are ignored until it lands.</summary>
-        public bool IsBusy => boardView.IsPieceMoving;
+        public bool IsBusy => boardView.IsPieceMoving || (dice != null && dice.IsRolling);
+
+        DiceRoller dice;
 
         /// <summary>Latest message for the HUD (dice results, errors, hits).</summary>
         public string StatusMessage { get; private set; } = "";
@@ -71,6 +73,7 @@ namespace RuinsRumble
 
         void Start()
         {
+            dice = gameObject.AddComponent<DiceRoller>();
             var rng = new System.Random();
 
             boardView.Board.HeroAtLowY = heroAtLowY;
@@ -151,7 +154,7 @@ namespace RuinsRumble
         }
 
         // ---------------- Wall / pillar placement ----------------
-        // spawnPiece
+
         public void ToggleWallRotation()
         {
             if (match == null || match.Phase != MatchPhase.PlaceObstacles) return;
@@ -285,6 +288,24 @@ namespace RuinsRumble
             }
 
             int roll = Random.Range(1, 7);
+
+            var middle = new List<Vector2Int>();
+            for (int x = match.Board.Width / 2 - 1; x <= match.Board.Width / 2; x++)
+                for (int y = match.Board.Height / 2 - 1; y <= match.Board.Height / 2; y++)
+                    middle.Add(new Vector2Int(x, y));
+
+            Color colour = match.Current == Team.Hero ? new Color(0.15f, 0.3f, 0.8f) : new Color(0.7f, 0.08f, 0.08f);
+
+            // The result is only applied once the die has landed.
+            dice.Roll(roll, boardView.GridToWorld(middle), boardView.tileSize * 0.6f, colour,
+                      () => FinishRoll(card, roll));
+
+            Say($"Rolling for {card.Name}...");
+            Refresh();
+        }
+
+        void FinishRoll(Card card, int roll)
+        {
             var outcome = match.RollForSummon(card, roll);
             string need = $"{card.Summon.diceMin}-{card.Summon.diceMax}";
 
@@ -398,6 +419,8 @@ namespace RuinsRumble
 
         void HandleTileClick(Vector2Int p)
         {
+            if (IsBusy) return;   // wait for the die or the moving piece
+
             if (match.Phase == MatchPhase.PlaceObstacles)
             {
                 var placed = match.TryPlaceObstacle(p, wallRotated);
@@ -600,7 +623,7 @@ namespace RuinsRumble
 
             pieces[card.Id] = go;
             LayoutTile(p);
-            HealthBar.Create(go.transform, card, boardView.tileSize);   // new
+            HealthBar.Create(go.transform, card, boardView.tileSize);
         }
 
         GameObject CreatePiece(Card card, Vector2Int p)
