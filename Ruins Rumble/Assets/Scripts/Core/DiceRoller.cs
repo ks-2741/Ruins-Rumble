@@ -80,11 +80,19 @@ namespace RuinsRumble
             return die;
         }
 
+        static Material baseMaterial;
+
         static Transform MakePart(PrimitiveType type, Transform parent, Color colour)
         {
+            // A material inside a Resources folder is always included in builds, along with its shader.
+            if (baseMaterial == null) baseMaterial = Resources.Load<Material>("DiceMaterial");
+
             var go = GameObject.CreatePrimitive(type);
             Destroy(go.GetComponent<Collider>());          // so it never blocks tile clicks
-            go.GetComponent<Renderer>().material.color = colour;
+            var renderer = go.GetComponent<Renderer>();
+            if (baseMaterial != null) renderer.material = baseMaterial;
+            else Debug.LogError("Create a material called DiceMaterial in Assets/Resources.");
+            renderer.material.color = colour;
             go.transform.SetParent(parent, false);
             return go.transform;
         }
