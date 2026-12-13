@@ -24,3 +24,4 @@ MonoBehaviour:
   amount: 75
   turns: 1
   radius: 0
+  cardPrefab: {fileID: 2082320447446895100, guid: 99df6a3a56a4b1c44a6e669dcf313367, type: 3}

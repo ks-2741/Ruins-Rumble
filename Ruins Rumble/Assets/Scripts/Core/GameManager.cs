@@ -43,6 +43,9 @@ namespace RuinsRumble
         [Header("Effects")]
         public SpellVfx spellVfx;
 
+        [Header("Ending (drag WinManager in)")]
+        public WinSequence winSequence;
+
         public Match match;
 
         /// <summary>The card the active player picked in their hand (for rolling / casting / preview).</summary>
@@ -51,10 +54,13 @@ namespace RuinsRumble
         /// <summary>True while the player is choosing a target for a spell.</summary>
         public bool IsTargeting => castingSpell != null;
 
-        /// <summary>True while a piece is in the air. Actions are ignored until it lands.</summary>
-        public bool IsBusy => boardView.IsPieceMoving || (dice != null && dice.IsRolling);
+        /// <summary>True while a piece is in the air or the game has ended. Actions are ignored.</summary>
+        public bool IsBusy => gameOver || boardView.IsPieceMoving || (dice != null && dice.IsRolling);
 
         DiceRoller dice;
+        bool gameOver;
+        int heroDeaths;
+        int evilDeaths;
 
         /// <summary>Latest message for the HUD (dice results, errors, hits).</summary>
         public string StatusMessage { get; private set; } = "";
@@ -614,6 +620,33 @@ namespace RuinsRumble
             }
             LayoutTile(pos);
             Append($"{unit.Name} was defeated.");
+            CheckForWinner(unit.Team);
+        }
+
+        // A side loses once every one of its summons has been defeated.
+        void CheckForWinner(Team team)
+        {
+            int dead = team == Team.Hero ? ++heroDeaths : ++evilDeaths;
+
+            int total = 0;
+            foreach (var s in summonCards) if (s != null && s.team == team) total++;
+            if (gameOver || dead < total) return;
+
+            gameOver = true;
+            StartCoroutine(PlayEnding(team, deathDelay));
+        }
+
+        System.Collections.IEnumerator PlayEnding(Team loser, float delay)
+        {
+            // Let the final hit or spell effect be seen first.
+            yield return new WaitForSeconds(delay + 1f);
+
+            boardView.ClearHighlights();
+            preview.Hide();
+
+            if (winSequence == null) Debug.LogError("Drag WinManager into the Win Sequence slot on GameManager.");
+            else if (loser == Team.Hero) winSequence.EvilWins();
+            else winSequence.HeroWins();
         }
 
         void SpawnPiece(Card card, Vector2Int p)
