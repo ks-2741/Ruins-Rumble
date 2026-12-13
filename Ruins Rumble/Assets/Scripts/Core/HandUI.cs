@@ -8,7 +8,7 @@ namespace RuinsRumble
     /// <summary>
     /// A simple screen-space HUD built from code (no prefabs needed):
     /// turn banner + status line, the active player's hand along the bottom, a large preview of the
-    /// selected / being-placed card, a list of summons on the board with their status, and
+    /// selected / being-placed card, and
     /// Roll / Cast / End Turn buttons.
     /// Put this on an empty GameObject called "HandUI" and assign the GameManager.
     /// </summary>
@@ -21,7 +21,7 @@ namespace RuinsRumble
         static readonly Color PanelColor = new Color(0f, 0f, 0f, 0.55f);
 
         Font font;
-        Text banner, status, counts, previewInfo, boardInfo, rollLabel, endTurnLabel;
+        Text banner, status, counts, previewInfo, rollLabel, endTurnLabel;
         Image previewImage;
         GameObject previewPanel;
         RectTransform handRoot;
@@ -75,12 +75,6 @@ namespace RuinsRumble
 
             status = MakeText("Status", top, 26, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.9f));
             Place(status.rectTransform, Vector2.zero, new Vector2(1, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-
-            // Left: summons on the board and their status (shield / asleep)
-            var board = MakePanel("Board Info Panel", root, false);
-            Place(board, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(20, -125), new Vector2(520, 330));
-            boardInfo = MakeText("Board Info", board, 22, TextAnchor.UpperLeft, Color.white);
-            Place(boardInfo.rectTransform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-24, -20));
 
             // Bottom: hand, counts, buttons
             var bottom = MakePanel("Bottom Panel", root, true);
@@ -142,9 +136,6 @@ namespace RuinsRumble
             counts.text = $"Hand slots: {player.SlotsUsed}/{PlayerState.HandLimit}     " +
                           $"Reserve: {player.Reserve.Count}     Death pile: {player.Death.Count}     " +
                           $"Active summons: {player.ActiveSummons.Count}";
-
-            boardInfo.text = "Your summons\n" + SummonLines(player) +
-                             "\n\nEnemy summons\n" + SummonLines(m.PlayerOf(Match.Other(m.Current)));
 
             // Hand
             for (int i = handRoot.childCount - 1; i >= 0; i--)
@@ -221,20 +212,6 @@ namespace RuinsRumble
                 default:
                     return "Game over";
             }
-        }
-
-        static string SummonLines(PlayerState p)
-        {
-            if (p.ActiveSummons.Count == 0) return "-";
-
-            var lines = p.ActiveSummons.ConvertAll(c =>
-            {
-                string s = $"{c.Name}  {Mathf.Max(0, c.CurrentHp)}/{c.Summon.maxHp} HP";
-                if (c.ShieldPoints > 0) s += $"  shield {c.ShieldPoints}";
-                if (c.IsAsleep) s += $"  asleep {c.SleepTurnsLeft}";
-                return s;
-            });
-            return string.Join("\n", lines);
         }
 
         static Sprite ArtOf(Card card) => card.IsSummon ? card.Summon.cardArt : card.Spell.cardArt;

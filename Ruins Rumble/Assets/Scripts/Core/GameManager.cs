@@ -151,7 +151,7 @@ namespace RuinsRumble
         }
 
         // ---------------- Wall / pillar placement ----------------
-
+        // spawnPiece
         public void ToggleWallRotation()
         {
             if (match == null || match.Phase != MatchPhase.PlaceObstacles) return;
@@ -600,6 +600,7 @@ namespace RuinsRumble
 
             pieces[card.Id] = go;
             LayoutTile(p);
+            HealthBar.Create(go.transform, card, boardView.tileSize);   // new
         }
 
         GameObject CreatePiece(Card card, Vector2Int p)
