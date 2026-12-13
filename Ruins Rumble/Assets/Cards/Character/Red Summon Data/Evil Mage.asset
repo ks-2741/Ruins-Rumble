@@ -22,3 +22,4 @@ MonoBehaviour:
   diceMax: 5
   cardArt: {fileID: 21300000, guid: 6dded6a9992c99149bb39b19b3ce8393, type: 3}
   piecePrefab: {fileID: 5234191143895389317, guid: 202524857cc3be244ae645d0110c49dd, type: 3}
+  cardPrefab: {fileID: 5730986418778602338, guid: d3a1bb3ea65b58244ace76fb3adf74eb, type: 3}

@@ -40,6 +40,8 @@ namespace RuinsRumble
         [Tooltip("Damage only: also hits every enemy summon within this many squares of the target (0 = just the target).")]
         [Min(0)] public int radius = 0;
 
+        public GameObject cardPrefab;
+
         public string Describe()
         {
             if (!string.IsNullOrWhiteSpace(description)) return description;

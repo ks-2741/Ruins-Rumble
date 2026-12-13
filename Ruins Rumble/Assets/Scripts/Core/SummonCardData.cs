@@ -20,6 +20,7 @@ namespace RuinsRumble
         [Header("Visuals")]
         public Sprite cardArt;
         public GameObject piecePrefab;
+        public GameObject cardPrefab;
 
         // A summon succeeds when the d6 roll falls inside this card's own dice range.
         public bool RollSucceeds(int roll) => roll >= diceMin && roll <= diceMax;
