@@ -152,7 +152,8 @@ namespace RuinsRumble
             Board.TryPlaceUnit(card.Id, tile);
             unitCards[card.Id] = card;
             ActivePlayer.ActivateSummon(card);
-            card.CurrentHp = card.Summon.maxHp;
+            card.CurrentHp = card.ReviveHp > 0 ? Mathf.Min(card.ReviveHp, card.Summon.maxHp) : card.Summon.maxHp;
+            card.ReviveHp = 0;
             card.SummonedOnTurn = TurnNumber;
             PendingSummon = null;
 
@@ -296,6 +297,7 @@ namespace RuinsRumble
         {
             var result = new List<Card>();
             if (!CanCastSpell(spell)) return result;
+            if (spell.Spell.effect == SpellEffect.Revive) return result;   // no board target, see TryCastRevive
 
             var pool = spell.Spell.target == SpellTarget.EnemySummon
                 ? PlayerOf(Other(Current)).ActiveSummons
@@ -352,6 +354,36 @@ namespace RuinsRumble
             SpellCast?.Invoke(spell, target, affected);
             RaiseDeaths(deaths);
             return true;
+        }
+
+        /// <summary>
+        /// Revive: a random summon from your death pile goes back into your reserve.
+        /// Returns that card, or null if the spell can't be cast (nothing is used up).
+        /// </summary>
+        public Card TryCastRevive(Card spell)
+        {
+            if (!CanCastSpell(spell) || spell.Spell.effect != SpellEffect.Revive) return null;
+
+            var player = ActivePlayer;
+            var dead = player.Death.FindAll(c => c.IsSummon);
+            if (dead.Count == 0) return null;
+
+            var card = dead[rng.Next(dead.Count)];
+            player.Death.Remove(card);
+
+            // Clear anything left over from its last life.
+            card.ShieldPoints = 0;
+            card.ShieldTurnsLeft = 0;
+            card.SleepTurnsLeft = 0;
+            card.SummonedOnTurn = -1;
+            card.ReviveHp = spell.Spell.amount;
+
+            player.Reserve.Insert(rng.Next(player.Reserve.Count + 1), card);
+            player.PlaySpell(spell);
+            Actions.TryUse(ActionType.Spell);
+
+            SpellCast?.Invoke(spell, card, new List<Card>());
+            return card;
         }
 
         // ---------------- Turn flow ----------------

@@ -76,17 +76,18 @@ public class WinSequence : MonoBehaviour
         Transform cam = ending.camera.transform;
         Transform a = ending.pointA;
         Transform b = ending.pointB;
+        Vector3 lookTarget = GetBounds(Winner(ending)).center;
 
         for (float t = 0f; t < moveTime; t += Time.deltaTime)
         {
             float k = ease.Evaluate(t / moveTime);
-            cam.SetPositionAndRotation(
-                Vector3.Lerp(a.position, b.position, k),
-                Quaternion.Slerp(a.rotation, b.rotation, k));
+            cam.position = Vector3.Lerp(a.position, b.position, k);
+            cam.LookAt(lookTarget);
             yield return null;
         }
 
-        cam.SetPositionAndRotation(b.position, b.rotation);
+        cam.position = b.position;
+        cam.LookAt(lookTarget);
 
         yield return FallOver(ending);
         yield return new WaitForSeconds(0.5f);
@@ -95,20 +96,28 @@ public class WinSequence : MonoBehaviour
         winnerPanel.SetActive(true);
     }
 
+    // The winner is the other ending's losing summoner
+    Transform Winner(Ending ending) =>
+        (ending == heroEnding ? evilEnding : heroEnding).losingSummoner;
+
+    // Box around everything visible on a summoner
+    Bounds GetBounds(Transform target)
+    {
+        var renderers = target.GetComponentsInChildren<Renderer>();
+        Bounds bounds = renderers[0].bounds;
+        foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+        return bounds;
+    }
+
     // Tips the losing summoner backwards over the edge of its base
     IEnumerator FallOver(Ending ending)
     {
         Transform loser = ending.losingSummoner;
-        Transform winner = (ending == heroEnding ? evilEnding : heroEnding).losingSummoner;
-
-        Vector3 away = loser.position - winner.position;
+        Vector3 away = loser.position - Winner(ending).position;
         away.y = 0f;
         away.Normalize();
 
-        var renderers = loser.GetComponentsInChildren<Renderer>();
-        Bounds bounds = renderers[0].bounds;
-        foreach (var r in renderers) bounds.Encapsulate(r.bounds);
-
+        Bounds bounds = GetBounds(loser);
         float halfWidth = Mathf.Abs(away.x) * bounds.extents.x + Mathf.Abs(away.z) * bounds.extents.z;
         Vector3 pivot = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z) + away * halfWidth;
         Vector3 axis = Vector3.Cross(Vector3.up, away);
@@ -142,9 +151,6 @@ public class WinSequence : MonoBehaviour
 
     void SwitchTo(Camera winCamera)
     {
-        winCamera.transform.SetPositionAndRotation(
-            winCamera == heroEnding.camera ? heroEnding.pointA.position : evilEnding.pointA.position,
-            winCamera == heroEnding.camera ? heroEnding.pointA.rotation : evilEnding.pointA.rotation);
         winCamera.gameObject.SetActive(true);
         winCamera.depth = 100;
 

@@ -171,7 +171,11 @@ namespace RuinsRumble
             }
             else if (picked != null && !picked.IsSummon)
             {
-                canAct = m.Phase == MatchPhase.Playing && pending == null && m.GetSpellTargets(picked).Count > 0;
+                // Revive has no target on the board, so it only needs a spare action.
+                bool usable = picked.Spell.effect == SpellEffect.Revive
+                    ? m.Actions.CanUse(ActionType.Spell)
+                    : m.GetSpellTargets(picked).Count > 0;
+                canAct = m.Phase == MatchPhase.Playing && pending == null && usable;
                 actLabel = $"Cast {picked.Name}";
             }
             else

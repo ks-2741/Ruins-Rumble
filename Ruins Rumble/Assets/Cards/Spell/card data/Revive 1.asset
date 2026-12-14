@@ -19,7 +19,7 @@ MonoBehaviour:
   vfxPrefab: {fileID: 0}
   fallingPrefab: {fileID: 0}
   castSound: {fileID: 0}
-  effect: 3
+  effect: 4
   target: 1
   amount: 50
   turns: 1

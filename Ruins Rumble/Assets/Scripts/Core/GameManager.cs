@@ -353,6 +353,16 @@ namespace RuinsRumble
                 return;
             }
 
+            // Revive doesn't need a target, so it happens straight away.
+            if (card.Spell.effect == SpellEffect.Revive)
+            {
+                Select(null);
+                if (match.TryCastRevive(card) == null) Say("You have no defeated summons to revive.");
+                LogState();
+                Refresh();
+                return;
+            }
+
             var targets = match.GetSpellTargets(card);
             if (targets.Count == 0)
             {
@@ -607,6 +617,12 @@ namespace RuinsRumble
                     break;
                 case SpellEffect.Heal:
                     Say($"{spell.Name}: {target.Name} healed {d.amount} (HP {target.CurrentHp}).");
+                    break;
+                case SpellEffect.Revive:
+                    // It's alive again, so it no longer counts towards losing.
+                    if (target.Team == Team.Hero) heroDeaths--;
+                    else evilDeaths--;
+                    Say($"{spell.Name}: {target.Name} returns to your reserve.");
                     break;
             }
         }

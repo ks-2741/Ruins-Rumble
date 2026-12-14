@@ -60,6 +60,9 @@ MonoBehaviour:
   liftTime: 0.25
   travelSpeed: 8
   lowerTime: 0.2
+  placeSound: {fileID: 8300000, guid: 3dad46843d2f9f344adb5737d4327705, type: 3}
+  soundDelay: 0.103
+  soundVolume: 1
 --- !u!1 &376407482005207210
 GameObject:
   m_ObjectHideFlags: 0

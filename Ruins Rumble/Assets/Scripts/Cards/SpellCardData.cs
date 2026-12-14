@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace RuinsRumble
 {
-    public enum SpellEffect { Damage, Shield, Sleep, Heal }
+    public enum SpellEffect { Damage, Shield, Sleep, Heal, Revive }
     public enum SpellTarget { EnemySummon, FriendlySummon }
 
     /// <summary>
@@ -30,7 +30,7 @@ namespace RuinsRumble
         public SpellEffect effect = SpellEffect.Damage;
         public SpellTarget target = SpellTarget.EnemySummon;
 
-        [Tooltip("Damage dealt / HP healed / shield points granted.")]
+        [Tooltip("Damage dealt / HP healed / shield points granted / HP a revived summon comes back with.")]
         [Min(0)] public int amount = 50;
 
         [Tooltip("Sleep: how many of the target's turns it can't act. " +
@@ -59,6 +59,8 @@ namespace RuinsRumble
                         : $"Gives {who} a shield that absorbs the next {amount} damage.";
                 case SpellEffect.Sleep:
                     return $"Puts {who} to sleep: it can't move or attack for {turns} of its turn(s).";
+                case SpellEffect.Revive:
+                    return $"Returns a random summon card from your graveyard to your reserve. It comes back with {amount} HP.";
                 case SpellEffect.Heal:
                     return $"Restores {amount} HP to {who}.";
             }

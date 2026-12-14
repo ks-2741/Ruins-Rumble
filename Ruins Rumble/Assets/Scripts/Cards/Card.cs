@@ -19,6 +19,7 @@ namespace RuinsRumble
         // Live state (summons only)
         public int CurrentHp;
         public int SummonedOnTurn = -1;
+        public int ReviveHp;          // HP it comes back with when next summoned (0 = full)
 
         // Spell effects currently on this summon
         public int ShieldPoints;      // damage it will absorb before HP is touched
